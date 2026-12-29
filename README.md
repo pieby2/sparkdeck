@@ -2,7 +2,7 @@
 
 **Live Demo:** https://pieby2.github.io/sparkdeck/
 
-A mobile-first, swipeable content engine built specifically as a prototype for **dubdub's AI Engineer Intern** role. Pick any mix of interests (or type a custom niche topic like `"Formula 1"`, `"ISRO Chandrayaan"`, or `"90s Bollywood"`), and SparkDeck runs a **4-stage Plan → Generate → Verify/Repair → Adaptive Rank** pipeline to turn those interests into **5 distinct interactive formats**:
+A mobile-first, swipeable content engine . Pick any mix of interests (or type a custom niche topic like `"Formula 1"`, `"ISRO Chandrayaan"`, or `"90s Bollywood"`), and SparkDeck runs a **4-stage Plan → Generate → Verify/Repair → Adaptive Rank** pipeline to turn those interests into **5 distinct interactive formats**:
 
 1. **Rapid Trivia** (MCQ with balanced distractors, keyboard `1-4`, source badge)
 2. **Myth or Fact?** (pointer-drag left/right swipe card with live tilt & stamp overlay)
