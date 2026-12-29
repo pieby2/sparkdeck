@@ -1,0 +1,224 @@
+{
+  "benchmark_kind": "deterministic_corpus_and_defect_fixture_ablation",
+  "llm_live_eval_note": "Measured deterministically in Python against the 120-card checked-in seed corpus and 100 labelled defect/control fixtures (no API key required). Use eval/run_llm_eval.py --provider gemini|groq|openai to evaluate live LLM generations.",
+  "corpus": {
+    "total_cards": 120,
+    "domains": 10,
+    "seed_verified_pass": 120,
+    "seed_verified_failures": [],
+    "by_domain": {
+      "cricket": 12,
+      "bollywood": 12,
+      "space": 12,
+      "india_history": 12,
+      "ai_tech": 12,
+      "logic_math": 12,
+      "pop_culture": 12,
+      "finance": 12,
+      "world_geo": 12,
+      "science_bio": 12
+    },
+    "by_format": {
+      "trivia": 40,
+      "myth_fact": 30,
+      "scramble": 30,
+      "order": 20
+    }
+  },
+  "feed_ablation": {
+    "sessions": 150,
+    "cards_per_session": 10,
+    "total_impressions": 1500,
+    "profiles": [
+      "beginner",
+      "intermediate",
+      "advanced"
+    ],
+    "baseline_v1": {
+      "schema_pass_rate": 1.0,
+      "length_bias_rate": 0.0,
+      "leak_rate": 0.0,
+      "duplicate_pair_rate": 0.0299,
+      "format_streak_violations": 2.0867,
+      "domain_entropy_norm": 0.9156,
+      "flow_zone_hit_rate": 0.4053
+    },
+    "sparkdeck_v2": {
+      "schema_pass_rate": 1.0,
+      "length_bias_rate": 0.0,
+      "leak_rate": 0.0,
+      "duplicate_pair_rate": 0.0,
+      "format_streak_violations": 0,
+      "domain_entropy_norm": 0.9898,
+      "flow_zone_hit_rate": 0.6507
+    }
+  },
+  "elo_adaptation": {
+    "learners": 60,
+    "turns_per_learner": 25,
+    "total_turns": 1500,
+    "fixed_flow_zone_hit_rate": 0.3607,
+    "adaptive_flow_zone_hit_rate": 0.4733,
+    "mean_elo_trajectory": {
+      "980": [
+        1186.4,
+        1185.2,
+        1175.2,
+        1159.7,
+        1146.4,
+        1133.4,
+        1126.6,
+        1120.1,
+        1105.0,
+        1092.4,
+        1091.4,
+        1088.8,
+        1077.2,
+        1073.4,
+        1070.1,
+        1063.4,
+        1067.9,
+        1056.1,
+        1053.9,
+        1046.6,
+        1045.2,
+        1043.9,
+        1039.3,
+        1036.7,
+        1036.0
+      ],
+      "1200": [
+        1193.6,
+        1194.2,
+        1196.7,
+        1199.1,
+        1201.9,
+        1200.9,
+        1198.1,
+        1202.7,
+        1197.9,
+        1200.4,
+        1205.0,
+        1202.2,
+        1206.5,
+        1207.4,
+        1206.5,
+        1207.2,
+        1197.4,
+        1191.3,
+        1192.4,
+        1186.2,
+        1189.0,
+        1193.3,
+        1203.8,
+        1194.5,
+        1193.7
+      ],
+      "1420": [
+        1209.8,
+        1215.9,
+        1225.5,
+        1233.3,
+        1241.4,
+        1251.1,
+        1255.6,
+        1259.9,
+        1262.5,
+        1268.7,
+        1273.0,
+        1277.4,
+        1283.6,
+        1284.3,
+        1288.6,
+        1294.5,
+        1300.8,
+        1306.8,
+        1314.8,
+        1319.4,
+        1323.7,
+        1327.9,
+        1323.4,
+        1329.4,
+        1333.5
+      ]
+    }
+  },
+  "verifier_gate": {
+    "total_fixtures": 100,
+    "defect_fixtures": 80,
+    "clean_controls": 20,
+    "tp": 80,
+    "fp": 0,
+    "tn": 20,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "false_positives": [],
+    "false_negatives": [],
+    "per_class": {
+      "clean_control": {
+        "total": 20,
+        "caught": 0,
+        "passed": 20
+      },
+      "answer_leak": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "option_length_bias": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "duplicate_options": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "trivial_placeholder": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "missing_source": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "invalid_schema": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "prompt_too_verbose": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      },
+      "prompt_injection": {
+        "total": 10,
+        "caught": 10,
+        "passed": 0
+      }
+    },
+    "auto_repair_zw_test": {
+      "passed": 5,
+      "total": 5
+    }
+  },
+  "latency_ms_per_10_card_feed": {
+    "runs": 200,
+    "p50": 5.886,
+    "p95": 8.572,
+    "p99": 9.801,
+    "mean": 6.22
+  },
+  "known_limitations": [
+    "Heuristic critic checks catch structural, length, leak, dedup, and injection defects \u2014 they cannot verify real-world factual truth without external source grounding (e.g., Wikipedia/RAG citation check).",
+    "Seed-corpus flow-zone hit rates depend on the Elo range covered by the corpus (1020\u20131440); extreme beginners (<900) or experts (>1550) need live LLM generation with calibrated difficulty prompts.",
+    "Simulated Elo convergence uses a logistic IRT learner model rather than live dubdub user retention telemetry (D1/D7).",
+    "Live LLM provider accuracy, token cost, and TTFT are not claimed in this offline benchmark; run eval/run_llm_eval.py with a BYOK key to capture them."
+  ]
+}
