@@ -1,3 +1,4 @@
+import { randomGrid, solveGrid } from './grid';
 import seedData from '../data/cards_seed.json';
 import type {
   CardFormat,
@@ -120,6 +121,20 @@ export function verifyAndRepairCard(
   let repaired = false;
   const card = { ...raw } as unknown as SparkCard;
 
+  if (!raw || typeof raw !== 'object' ||
+      typeof raw.prompt !== 'string' || typeof raw.explanation !== 'string' ||
+      typeof raw.source !== 'string' || ('hint' in raw && typeof raw.hint !== 'string')) {
+    return { passed: false, repaired, card, reasons: ['invalid_text_field'], lengthRatio: 1 };
+  }
+  if (raw.sourceUrl !== undefined) {
+    try {
+      if (typeof raw.sourceUrl !== 'string' || new URL(raw.sourceUrl).protocol !== 'https:') {
+        reasons.push('invalid_source_url');
+      }
+    } catch {
+      reasons.push('invalid_source_url');
+    }
+  }
   const fmt = raw.format as CardFormat;
   if (!VALID_FORMATS.has(fmt)) {
     return { passed: false, repaired: false, card, reasons: ['invalid_format'], lengthRatio: 1 };
@@ -168,7 +183,7 @@ export function verifyAndRepairCard(
   }
 
   if (!card.source || !card.source.trim()) reasons.push('missing_source_grounding');
-  if (typeof card.difficulty !== 'number' || card.difficulty < 700 || card.difficulty > 2000) {
+  if (!Number.isFinite(card.difficulty) || card.difficulty < 700 || card.difficulty > 2000) {
     if (allowRepair && card.difficulty === undefined) {
       card.difficulty = 1200;
       repaired = true;
@@ -182,7 +197,7 @@ export function verifyAndRepairCard(
   if (fmt === 'trivia') {
     const opts = raw.options;
     const idx = raw.answerIndex;
-    if (!Array.isArray(opts) || opts.length !== 4) {
+    if (!Array.isArray(opts) || opts.length !== 4 || opts.some(o => typeof o !== 'string')) {
       reasons.push('invalid_options_count');
     } else if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx > 3) {
       reasons.push('invalid_answer_index');
@@ -213,8 +228,8 @@ export function verifyAndRepairCard(
     if (flags.includes('prompt_injection_detected')) {
       return { passed: false, repaired: false, card, reasons: ['prompt_injection_detected'], lengthRatio: 1 };
     }
-    const upper = cleaned.replace(/[^a-zA-Z]/g, '').toUpperCase();
-    if (upper.length < 4 || upper.length > 16) {
+    const upper = cleaned.toUpperCase();
+    if (typeof raw.answer !== 'string' || !/^[A-Z]+$/.test(upper) || upper.length < 4 || upper.length > 16) {
       reasons.push('invalid_scramble_answer');
     } else {
       if (upper !== raw.answer) {
@@ -226,10 +241,12 @@ export function verifyAndRepairCard(
     if (!String(raw.hint ?? '').trim()) reasons.push('missing_hint');
   } else if (fmt === 'order') {
     const items = raw.items;
-    if (!Array.isArray(items) || items.length !== 4) {
+    if (!Array.isArray(items) || items.length !== 4 || items.some(x => typeof x !== 'string')) {
       reasons.push('invalid_order_items_count');
     } else {
-      const cleanedItems = items.map((x) => sanitizeText(String(x)).cleaned);
+      const checked = items.map(sanitizeText);
+      if (checked.some(x => x.flags.includes('prompt_injection_detected'))) reasons.push('prompt_injection_detected');
+      const cleanedItems = checked.map(x => x.cleaned);
       if (cleanedItems.some((x) => !x)) reasons.push('empty_order_item');
       if (new Set(cleanedItems.map((x) => x.toLowerCase())).size < 4) {
         reasons.push('duplicate_order_items');
@@ -237,7 +254,8 @@ export function verifyAndRepairCard(
       (card as { items: string[] }).items = cleanedItems;
     }
   } else if (fmt === 'logic_grid') {
-    if ((raw.gridSize !== 3 && raw.gridSize !== 4) || typeof raw.scrambleMoves !== 'number') {
+    if ((raw.gridSize !== 3 && raw.gridSize !== 4) || typeof raw.scrambleMoves !== 'number' ||
+        raw.scrambleMoves < 1 || solveGrid(raw.initialBoard as number[], raw.gridSize)?.length !== raw.scrambleMoves) {
       reasons.push('invalid_logic_grid_spec');
     }
   }
@@ -278,33 +296,7 @@ export function makeLogicGridCard(domain: string, userElo: number, seq: number):
     difficulty = 1180;
   }
 
-  const total = gridSize * gridSize;
-  const board = new Array<number>(total).fill(1);
-  const picks = new Set<number>();
-  while (picks.size < moves) {
-    picks.add(Math.floor(Math.random() * total));
-  }
-  for (const pos of picks) {
-    const r = Math.floor(pos / gridSize);
-    const c = pos % gridSize;
-    for (const [dr, dc] of [
-      [0, 0],
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ]) {
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr >= 0 && nr < gridSize && nc >= 0 && nc < gridSize) {
-        board[nr * gridSize + nc] ^= 1;
-      }
-    }
-  }
-  // Guarantee non-trivial unsolved start
-  if (board.every((v) => v === 1)) {
-    (board as number[])[0] = 0;
-  }
+  const board = randomGrid(gridSize, moves);
 
   return {
     id: `lg_${domain}_${Date.now()}_${seq}`,
@@ -315,7 +307,7 @@ export function makeLogicGridCard(domain: string, userElo: number, seq: number):
     scrambleMoves: moves,
     initialBoard: board,
     prompt: `Light up all ${gridSize}×${gridSize} signal nodes in ${moves} smart taps or fewer.`,
-    explanation: 'Every tap flips the node and its orthogonal neighbors. Reversing the generating taps guarantees solvability.',
+    explanation: 'Every tap flips the node and its orthogonal neighbors. Par is the shortest solution.',
     source: 'Procedural BFS-Verified Generator',
     tags: ['logic', 'puzzle'],
     origin: 'procedural',
@@ -353,6 +345,7 @@ export function interleaveDiverseFeed(
   count: number,
   userElo: number,
   targetProb = 0.68,
+  seenIds = new Set<string>(),
 ): SparkCard[] {
   const remaining = [...cards];
   const selected: SparkCard[] = [];
@@ -361,21 +354,24 @@ export function interleaveDiverseFeed(
 
   while (remaining.length && selected.length < count) {
     const prev = selected[selected.length - 1];
+    const hasFresh = remaining.some(c => !seenIds.has(c.id));
+    const canSwitch = remaining.some(c => (!hasFresh || !seenIds.has(c.id)) && c.format !== prev?.format);
     let bestIdx = 0;
     let bestScore = -1e9;
 
     for (let i = 0; i < remaining.length; i += 1) {
       const c = remaining[i];
+      if (hasFresh && seenIds.has(c.id)) continue;
+      if (canSwitch && c.format === prev?.format) continue;
       const p = expectedSuccessProb(userElo, c.difficulty);
       const eloFit = 1.0 - Math.abs(p - targetProb) * 2.5;
-      const fmtPenalty = prev && c.format === prev.format ? 0.85 : 0;
       const domPenalty = prev && c.domain === prev.domain ? 0.35 : 0;
       const freshBonus = c.origin === 'wikipedia' || c.origin === 'llm' ? 0.65 : 0;
       const spread =
         0.25 / (1 + (domainCounts.get(c.domain) ?? 0)) +
         0.2 / (1 + (formatCounts.get(c.format) ?? 0));
       const jitter = Math.random() * 0.14;
-      const score = eloFit + spread + freshBonus + jitter - fmtPenalty - domPenalty;
+      const score = eloFit + spread + freshBonus + jitter - domPenalty;
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -405,7 +401,7 @@ export function shuffleWithAnswer<T>(items: T[], correctIdx: number): { items: T
 }
 
 // Wikipedia live grounded synthesis for ANY custom topic (no API key required!)
-async function fetchWikipediaCandidates(customTopic: string): Promise<{
+async function fetchWikipediaCandidates(customTopic: string, signal: AbortSignal): Promise<{
   cards: Record<string, unknown>[];
   note: string;
 }> {
@@ -415,7 +411,7 @@ async function fetchWikipediaCandidates(customTopic: string): Promise<{
   const searchUrl =
     `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanTopic)}` +
     `&srlimit=10&format=json&origin=*`;
-  const resp = await fetch(searchUrl);
+  const resp = await fetch(searchUrl, { signal });
   if (!resp.ok) throw new Error(`Wikipedia search HTTP ${resp.status}`);
   const data = (await resp.json()) as {
     query?: { search?: Array<{ title: string; snippet: string }> };
@@ -431,7 +427,7 @@ async function fetchWikipediaCandidates(customTopic: string): Promise<{
     titles.map(async (title) => {
       try {
         const sResp = await fetch(
-          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, { signal },
         );
         if (!sResp.ok) return;
         const j = (await sResp.json()) as {
@@ -561,6 +557,7 @@ async function fetchLLMCandidates(
   topicLabel: string,
   userElo: number,
   avoidPrompts: string[],
+  signal: AbortSignal,
 ): Promise<{ cards: Record<string, unknown>[]; providerLabel: string }> {
   const userMsg =
     `Generate 8 engaging, factually accurate micro-game cards about: ${topicLabel}. ` +
@@ -569,16 +566,16 @@ async function fetchLLMCandidates(
     (avoidPrompts.length ? `Avoid repeating these topics: ${avoidPrompts.slice(0, 6).join(' | ')}` : '');
 
   if (settings.provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.apiKey.trim())}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
     const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      signal, method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.apiKey.trim() },
       body: JSON.stringify({
         contents: [{ parts: [{ text: `${LLM_SYSTEM_PROMPT}\n\n${userMsg}` }] }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0.45 },
       }),
     });
-    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}: ${await res.text().then((t) => t.slice(0, 120))}`);
+    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
@@ -593,7 +590,7 @@ async function fetchLLMCandidates(
       : 'https://api.openai.com/v1/chat/completions';
   const model = settings.provider === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
   const res = await fetch(endpoint, {
-    method: 'POST',
+    signal, method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${settings.apiKey.trim()}`,
@@ -624,9 +621,14 @@ export async function generateSparkFeed(params: {
   seenIds: Set<string>;
   recentPrompts: string[];
   count?: number;
+  signal?: AbortSignal;
   settings: LLMSettings;
 }): Promise<{ cards: SparkCard[]; trace: PipelineTrace }> {
   const t0 = performance.now();
+  const requestSignal = () => {
+    const timeout = AbortSignal.timeout(12000);
+    return params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
+  };
   const count = params.count ?? 10;
   const activeInterests = params.selectedInterests.length
     ? params.selectedInterests
@@ -650,17 +652,19 @@ export async function generateSparkFeed(params: {
         topicLabel,
         params.userElo,
         params.recentPrompts,
+        requestSignal(),
       );
       mode = 'llm';
       providerLabel = llmRes.providerLabel;
       rawCandidates = llmRes.cards.map((c, idx) => ({
         ...c,
-        id: String(c.id || `llm_${Date.now()}_${idx}`),
-        domain: customClean ? 'custom' : String(c.domain || activeInterests[0]),
+        id: `llm_${Date.now()}_${idx}`,
+        domain: customClean ? 'custom' : activeInterests.includes(c?.domain as string) ? c.domain : activeInterests[0],
         origin: 'llm',
       }));
       note = `Live LLM generated ${rawCandidates.length} raw drafts — routed through Critic Gate & Elo Ranker.`;
     } catch (err) {
+      params.signal?.throwIfAborted();
       note = `BYOK LLM call failed (${err instanceof Error ? err.message : 'network error'}); fell back cleanly to Instant Engine.`;
     }
   }
@@ -668,7 +672,7 @@ export async function generateSparkFeed(params: {
   // If custom topic & no LLM candidates yet, pull live grounded Wikipedia summaries!
   if (!rawCandidates.length && customClean && params.settings.useWikipediaForCustom) {
     try {
-      const wiki = await fetchWikipediaCandidates(customClean);
+      const wiki = await fetchWikipediaCandidates(customClean, requestSignal());
       if (wiki.cards.length) {
         mode = 'wikipedia';
         providerLabel = 'Wikipedia Live Grounding + Verifier Gate';
@@ -682,14 +686,15 @@ export async function generateSparkFeed(params: {
     }
   }
 
+  params.signal?.throwIfAborted();
   // Add curated seed pool for chosen interests (always backs up small wiki/LLM batches)
   const seedMatches = SEED_CARDS.filter((c) => activeInterests.includes(c.domain));
   const mergedRaw: Record<string, unknown>[] = [
     ...rawCandidates,
-    ...(rawCandidates.length >= count ? [] : (seedMatches as unknown as Record<string, unknown>[])),
+    ...(seedMatches as unknown as Record<string, unknown>[]),
   ];
 
-  // Guarantee at least 2 procedural BFS-verified Logic Pulse puzzles per feed
+  // Offer 2 procedural BFS-verified Logic Pulse puzzles per feed
   const gridDomains = customClean ? ['custom', ...activeInterests] : activeInterests;
   mergedRaw.push(makeLogicGridCard(gridDomains[0], params.userElo, 1) as unknown as Record<string, unknown>);
   mergedRaw.push(
@@ -718,16 +723,17 @@ export async function generateSparkFeed(params: {
   }
 
   let { kept: deduped, dropped } = deduplicateCards(verified, params.seenIds);
-  // If user exhausted all cards in chosen domains, reset seenIds transparently for replay
-  if (deduped.length < Math.min(4, count)) {
-    const fresh = deduplicateCards(verified, new Set());
-    deduped = fresh.kept;
-    dropped = fresh.dropped;
-    note = (note ? `${note} ` : '') + 'All cards in selected mix seen — refreshed pool.';
+  // Keep every fresh candidate before filling a short batch with review cards.
+  if (deduped.length < count && params.seenIds.size) {
+    const pool = deduplicateCards([...deduped, ...verified], new Set()).kept;
+    if (pool.length > deduped.length) {
+      deduped = pool;
+      dropped = verified.length - pool.length;
+      note = [note, 'Added previously seen cards for review.'].filter(Boolean).join(' ');
+    }
   }
 
-  // Stage 4: Adaptive Elo Flow-Zone + Format Interleaving
-  const ranked = interleaveDiverseFeed(deduped, count, params.userElo);
+  const ranked = interleaveDiverseFeed(deduped, count, params.userElo, 0.68, params.seenIds);
 
   // Shuffle trivia option positions so correct answer isn't always index 0!
   const playableCards = ranked.map((c) => {
@@ -738,6 +744,11 @@ export async function generateSparkFeed(params: {
     return c;
   });
 
+  if (mode !== 'instant' && !playableCards.some(c => c.origin === mode)) {
+    note = [note, 'No live cards selected. Showing local content.'].filter(Boolean).join(' ');
+    mode = 'instant';
+    providerLabel = 'Seed Corpus + Procedural Logic Engine';
+  }
   const latencyMs = Number((performance.now() - t0).toFixed(2));
   const trace: PipelineTrace = {
     mode,

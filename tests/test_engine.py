@@ -160,3 +160,19 @@ def test_v2_feed_eliminates_duplicates_and_format_streaks():
     metrics = compute_feed_metrics(feed, user_elo=1200)
     assert metrics["duplicate_pair_rate"] == 0.0
     assert metrics["format_streak_violations"] == 0
+
+
+@pytest.mark.parametrize("elo", [1000, 1200, 1300, 1500])
+def test_grid_par_and_malformed_boards(elo):
+    card = make_logic_grid_card("logic_math", elo, random.Random(42), 1)
+    assert verify_and_repair_card(card).passed
+    for board in [None, [], [1] * card["gridSize"] ** 2, [2] * card["gridSize"] ** 2]:
+        assert not verify_and_repair_card({**card, "initialBoard": board}).passed
+    assert not verify_and_repair_card({**card, "scrambleMoves": card["scrambleMoves"] + 1}).passed
+
+
+def test_malformed_drafts_and_order_injection():
+    order = next(c for c in load_cards() if c["format"] == "order")
+    for draft in [None, {"format": []}, {**order, "prompt": None},
+                  {**order, "items": ["a", "b", "c", "<script>"]}]:
+        assert not verify_and_repair_card(draft).passed

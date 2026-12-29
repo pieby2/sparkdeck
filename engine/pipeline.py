@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from .grid import boards_at_par, valid_grid
 from .schema import (
     VALID_FORMATS,
     _TRIVIAL_OPTION_PATTERNS,
@@ -40,18 +41,20 @@ def verify_and_repair_card(
     """Critic/verifier gate for generated games, puzzles, and trivia."""
     reasons: List[str] = []
     repaired = False
-    card = dict(raw_card)
 
     if not isinstance(raw_card, dict):
         return VerificationResult(False, False, {}, ["invalid_schema_not_dict"])
 
+    card = dict(raw_card)
     fmt = card.get("format")
-    if fmt not in VALID_FORMATS:
+    if not isinstance(fmt, str) or fmt not in VALID_FORMATS:
         return VerificationResult(False, False, card, ["invalid_format"])
 
     # Sanitize core text fields & catch prompt injection
     for field_name in ("prompt", "explanation", "hint", "source"):
-        if field_name in card and card[field_name] is not None:
+        if field_name in card and not isinstance(card[field_name], str):
+            return VerificationResult(False, False, card, ["invalid_text_field"])
+        if field_name in card:
             cleaned, flags = sanitize_untrusted_text(str(card[field_name]))
             if "prompt_injection_detected" in flags:
                 return VerificationResult(False, False, card, ["prompt_injection_detected"])
@@ -105,9 +108,9 @@ def verify_and_repair_card(
     if fmt == "trivia":
         options = card.get("options")
         idx = card.get("answerIndex")
-        if not isinstance(options, list) or len(options) != 4:
+        if not isinstance(options, list) or len(options) != 4 or not all(isinstance(o, str) for o in options):
             reasons.append("invalid_options_count")
-        elif not isinstance(idx, int) or not (0 <= idx < 4):
+        elif type(idx) is not int or not (0 <= idx < 4):
             reasons.append("invalid_answer_index")
         else:
             cleaned_opts = []
@@ -153,10 +156,13 @@ def verify_and_repair_card(
 
     elif fmt == "order":
         items = card.get("items")
-        if not isinstance(items, list) or len(items) != 4:
+        if not isinstance(items, list) or len(items) != 4 or not all(isinstance(x, str) for x in items):
             reasons.append("invalid_order_items_count")
         else:
-            cleaned_items = [sanitize_untrusted_text(str(x))[0] for x in items]
+            checked = [sanitize_untrusted_text(x) for x in items]
+            if any("prompt_injection_detected" in flags for _, flags in checked):
+                reasons.append("prompt_injection_detected")
+            cleaned_items = [text for text, _ in checked]
             if any(not x for x in cleaned_items):
                 reasons.append("empty_order_item")
             if len({x.lower() for x in cleaned_items}) < 4:
@@ -166,7 +172,7 @@ def verify_and_repair_card(
     elif fmt == "logic_grid":
         size = card.get("gridSize")
         moves = card.get("scrambleMoves")
-        if size not in (3, 4) or not isinstance(moves, int) or moves < 1:
+        if not valid_grid(size, moves, card.get("initialBoard")):
             reasons.append("invalid_logic_grid_spec")
 
     passed = len(reasons) == 0
@@ -184,15 +190,8 @@ def make_logic_grid_card(domain: str, user_elo: int, rng: random.Random, idx: in
     else:
         size, moves, diff = 4, 4, 1440
 
-    # Apply random inverse toggles from the solved (all-on) state
-    board = [1] * (size * size)
-    chosen = rng.sample(range(size * size), k=moves)
-    for pos in chosen:
-        r, c = divmod(pos, size)
-        for dr, dc in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
-            nr, nc = r + dr, c + dc
-            if 0 <= nr < size and 0 <= nc < size:
-                board[nr * size + nc] ^= 1
+    bits = rng.choice(boards_at_par(size, moves))
+    board = [1 - ((bits >> i) & 1) for i in range(size ** 2)]
 
     return {
         "id": f"lg_{domain}_{idx}",
@@ -203,7 +202,7 @@ def make_logic_grid_card(domain: str, user_elo: int, rng: random.Random, idx: in
         "scrambleMoves": moves,
         "initialBoard": board,
         "prompt": f"Activate all {size}x{size} signal nodes in {moves} smart taps or fewer.",
-        "explanation": "Every tap flips the tile and its orthogonal neighbors — solvable in reverse of the generating moves.",
+        "explanation": "Every tap flips the tile and its orthogonal neighbors — the target is the shortest solution.",
         "source": "Procedural BFS-Verified Generator",
         "tags": ["logic", "puzzle"],
     }

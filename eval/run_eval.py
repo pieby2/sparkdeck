@@ -168,7 +168,10 @@ def percentile(values: List[float], pct: float) -> float:
 def run_ablation(seed_data: Dict[str, Any]) -> Dict[str, Any]:
     cards = seed_data["cards"]
     all_domains = [d["id"] for d in seed_data["domains"]]
+    # Independent streams keep the comparison stable when one algorithm changes.
     rng = random.Random(42)
+    baseline_rng = random.Random(43)
+    pipeline_rng = random.Random(44)
 
     # Experiment 1: 150 simulated 10-card sessions (50 per learner Elo profile)
     profiles = [
@@ -181,8 +184,8 @@ def run_ablation(seed_data: Dict[str, Any]) -> Dict[str, Any]:
     for _name, elo in profiles:
         for _ in range(50):
             interests = rng.sample(all_domains, k=rng.randint(2, 4))
-            f1 = baseline_v1_feed(cards, interests, count=10, rng=rng)
-            f2, _ = sparkdeck_v2_feed(cards, interests, user_elo=elo, count=10, rng=rng)
+            f1 = baseline_v1_feed(cards, interests, count=10, rng=baseline_rng)
+            f2, _ = sparkdeck_v2_feed(cards, interests, user_elo=elo, count=10, rng=pipeline_rng)
             v1_rows.append(compute_feed_metrics(f1, elo))
             v2_rows.append(compute_feed_metrics(f2, elo))
 

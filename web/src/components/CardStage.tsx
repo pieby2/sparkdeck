@@ -1,3 +1,4 @@
+import { solveGrid, tapGrid } from '../engine/grid';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -32,7 +33,19 @@ export const FORMAT_META: Record<
   logic_grid: { label: 'Signal Grid', badge: 'LOGIC', accent: '#FB923C', glow: 'rgba(251,146,60,0.18)' },
 };
 
+export interface CardResult {
+  correct: boolean;
+  detail?: string;
+  xpGain: number;
+  picked: number | null;
+  board: number[];
+  moves: number;
+  ranked: string[];
+}
+
 interface CardStageProps {
+  results: WeakMap<SparkCard, CardResult>;
+  shortcutsEnabled: boolean;
   cards: SparkCard[];
   currentIndex: number;
   userElo: number;
@@ -64,6 +77,8 @@ function deterministicShuffle<T>(arr: T[], seedStr: string): T[] {
 
 export const CardStage: React.FC<CardStageProps> = ({
   cards,
+  results,
+  shortcutsEnabled,
   currentIndex,
   userElo,
   streak,
@@ -102,8 +117,9 @@ export const CardStage: React.FC<CardStageProps> = ({
   // Reset per-card state whenever card changes
   useEffect(() => {
     if (!card) return;
-    setResolved(null);
-    setPickedOption(null);
+    const saved = results.get(card);
+    setResolved(saved ?? null);
+    setPickedOption(saved?.picked ?? null);
     setHintShown(false);
     setDragX(0);
     setIsDragging(false);
@@ -123,16 +139,16 @@ export const CardStage: React.FC<CardStageProps> = ({
         shuffled = [...shuffled.slice(1), shuffled[0]];
       }
       setOrderPool(shuffled);
-      setRankedItems([]);
+      setRankedItems(saved?.ranked ?? []);
     } else if (card.format === 'logic_grid') {
-      setBoard([...card.initialBoard]);
-      setMovesUsed(0);
+      setBoard(saved?.board ?? [...card.initialBoard]);
+      setMovesUsed(saved?.moves ?? 0);
     }
-  }, [card?.id]);
+  }, [card, results]);
 
   // Keyboard shortcuts
   useEffect(() => {
-    if (!card) return;
+    if (!card || !shortcutsEnabled) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -155,11 +171,15 @@ export const CardStage: React.FC<CardStageProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const finishCard = (correct: boolean, detail?: string) => {
+  const finishCard = (correct: boolean, detail?: string, snapshot: Partial<CardResult> = {}) => {
     if (resolved || !card) return;
+    if (results.has(card)) return;
     const elapsed = Date.now() - cardShownAtRef.current;
     const xpGain = correct ? 15 + streak * 5 : 3;
-    setResolved({ correct, detail, xpGain });
+    const result = { correct, detail, xpGain, picked: pickedOption, board, moves: movesUsed,
+      ranked: rankedItems, ...snapshot };
+    results.set(card, result);
+    setResolved(result);
     onAnswer(card, correct, elapsed);
     if (correct) {
       playCorrect(soundEnabled, streak + 1);
@@ -179,7 +199,7 @@ export const CardStage: React.FC<CardStageProps> = ({
     if (resolved || !card || card.format !== 'trivia') return;
     playTap(soundEnabled);
     setPickedOption(idx);
-    finishCard(idx === card.answerIndex);
+    finishCard(idx === card.answerIndex, undefined, { picked: idx });
   };
 
   const handleMythPick = (guessedFact: boolean) => {
@@ -248,35 +268,19 @@ export const CardStage: React.FC<CardStageProps> = ({
     setRankedItems(next);
     if (next.length === card.items.length) {
       const isRight = next.every((v, i) => v === card.items[i]);
-      finishCard(isRight);
+      finishCard(isRight, undefined, { ranked: next });
     }
   };
 
   const handleGridTap = (pos: number) => {
     if (resolved || !card || card.format !== 'logic_grid') return;
     playTap(soundEnabled);
-    const size = card.gridSize;
-    const r = Math.floor(pos / size);
-    const c = pos % size;
-    const next = [...board];
-    for (const [dr, dc] of [
-      [0, 0],
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [0, 1],
-    ]) {
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
-        next[nr * size + nc] ^= 1;
-      }
-    }
+    const next = tapGrid(board, card.gridSize, pos);
     const used = movesUsed + 1;
     setBoard(next);
     setMovesUsed(used);
     if (next.every((v) => v === 1)) {
-      finishCard(true, `Solved in ${used} tap${used === 1 ? '' : 's'} (par ${card.scrambleMoves})`);
+      finishCard(true, `Solved in ${used} tap${used === 1 ? '' : 's'} (par ${card.scrambleMoves})`, { board: next, moves: used });
     }
   };
 
@@ -727,6 +731,8 @@ const LogicGridBody: React.FC<{
   onReset: () => void;
   onGiveUp: () => void;
 }> = ({ card, board, movesUsed, resolved, onTap, onReset, onGiveUp }) => {
+  const [hintBoard, setHintBoard] = useState<number[] | null>(null);
+  const hint = hintBoard === board ? solveGrid(board, card.gridSize)?.[0] : undefined;
   const lit = board.filter((v) => v === 1).length;
   return (
     <div className="logic-body">
@@ -752,8 +758,14 @@ const LogicGridBody: React.FC<{
           />
         ))}
       </div>
+      {hint !== undefined && !resolved && (
+        <p role="status">Try row {Math.floor(hint / card.gridSize) + 1}, column {hint % card.gridSize + 1}.</p>
+      )}
       {!resolved && (
         <div className="scramble-tools">
+          <button className="mini-btn" onClick={() => setHintBoard(board)}>
+            <Lightbulb size={13} /> Hint
+          </button>
           <button className="mini-btn" onClick={onReset}>
             <RotateCcw size={13} /> Reset
           </button>

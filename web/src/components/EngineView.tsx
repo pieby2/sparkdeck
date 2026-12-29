@@ -152,7 +152,7 @@ export const EngineView: React.FC<EngineViewProps> = ({
         <p className="muted-p">
           Works immediately with <strong>zero key</strong> using the verified seed corpus + live Wikipedia
           grounding. Add your own free-tier key below to run the live 4-stage LLM pipeline directly from
-          your browser — keys stay strictly in <code>localStorage</code> and are never uploaded to any backend.
+          your browser. The selected provider receives your key. Reloading or switching providers clears it.
         </p>
 
         <div className="settings-grid">
@@ -164,6 +164,7 @@ export const EngineView: React.FC<EngineViewProps> = ({
               onChange={(e) =>
                 onUpdateSettings({
                   ...settings,
+                  apiKey: '',
                   provider: e.target.value as LLMSettings['provider'],
                 })
               }
@@ -179,7 +180,7 @@ export const EngineView: React.FC<EngineViewProps> = ({
               <KeyRound size={12} /> API Key (browser-only)
             </label>
             <input
-              id="llm-key"
+              id="llm-key" autoComplete="off"
               type="password"
               placeholder="Leave blank for zero-key Instant + Wikipedia mode"
               value={settings.apiKey}

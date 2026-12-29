@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Flame,
@@ -9,7 +9,7 @@ import {
   User,
   Zap,
 } from 'lucide-react';
-import { CardStage } from './components/CardStage';
+import { CardStage, type CardResult } from './components/CardStage';
 import { EngineView } from './components/EngineView';
 import { EvalLabView } from './components/EvalLabView';
 import { InterestDrawer } from './components/InterestDrawer';
@@ -55,7 +55,15 @@ function loadState(): SavedState {
 function loadSettings(): LLMSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return JSON.parse(raw) as LLMSettings;
+    if (raw) {
+      const saved = JSON.parse(raw);
+      return {
+        provider: ['groq', 'openai'].includes(saved.provider) ? saved.provider : 'gemini',
+        soundEnabled: saved.soundEnabled !== false,
+        useWikipediaForCustom: saved.useWikipediaForCustom !== false,
+        apiKey: '',
+      };
+    }
   } catch {
     // ignore
   }
@@ -73,6 +81,8 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<LLMSettings>(loadSettings);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  const results = useRef(new WeakMap<SparkCard, CardResult>());
+  const pending = useRef<AbortController | null>(null);
   const [cards, setCards] = useState<SparkCard[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [trace, setTrace] = useState<PipelineTrace | null>(null);
@@ -88,7 +98,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, apiKey: undefined }));
     } catch {
       // ignore
     }
@@ -103,9 +113,13 @@ export const App: React.FC = () => {
       curSettings: LLMSettings,
       recentPrompts: string[],
     ) => {
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
       setLoading(true);
       try {
         const res = await generateSparkFeed({
+          signal: controller.signal,
           selectedInterests: interests,
           customTopic,
           userElo: elo,
@@ -114,11 +128,18 @@ export const App: React.FC = () => {
           count: 10,
           settings: curSettings,
         });
+        if (controller.signal.aborted) return;
         setCards(res.cards);
         setTrace(res.trace);
         setCurrentIndex(0);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error('Feed generation failed', error);
+          setCards([]);
+          setTrace(null);
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
     [],
@@ -132,8 +153,9 @@ export const App: React.FC = () => {
       state.elo,
       state.seenIds,
       settings,
-      state.events.slice(-8).map((e) => e.cardId),
+      [],
     );
+    return () => pending.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -279,6 +301,9 @@ export const App: React.FC = () => {
 
             <div className="play-layout">
               <CardStage
+                key={currentIndex}
+                results={results.current}
+                shortcutsEnabled={!drawerOpen && !loading}
                 cards={cards}
                 currentIndex={currentIndex}
                 userElo={state.elo}

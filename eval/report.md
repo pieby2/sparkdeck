@@ -6,10 +6,10 @@
 
 | Metric | Baseline v1 (Naive Random) | SparkDeck v2 (Pipeline) |
 |---|---:|---:|
-| Duplicate pair rate (Jaccard >= 0.55) | 2.99% | 0.00% |
-| Format streak violations / session | 2.09 | 0.00 |
-| Domain diversity (norm. entropy) | 0.916 | 0.990 |
-| Flow-zone hit rate (P in [0.55, 0.82]) | 40.5% | 65.1% |
+| Duplicate pair rate (Jaccard >= 0.55) | 3.39% | 0.00% |
+| Format streak violations / session | 2.56 | 0.00 |
+| Domain diversity (norm. entropy) | 0.922 | 0.991 |
+| Flow-zone hit rate (P in [0.55, 0.82]) | 39.7% | 64.5% |
 | Schema pass rate (strict gate) | 100.0% | 100.0% |
 
 ## 2. Online Elo Adaptation (60 simulated learners x 25 turns)
@@ -25,7 +25,7 @@
 
 ## 4. Pipeline Latency (10-card verified adaptive feed, 200 runs)
 
-- P50: **5.886 ms** | P95: **8.572 ms** | P99: **9.801 ms** | Mean: **6.220 ms**
+- P50: **6.110 ms** | P95: **10.581 ms** | P99: **14.958 ms** | Mean: **6.400 ms**
 
 ## 5. Seed Corpus Audit
 
